@@ -1,13 +1,12 @@
 """One video, start to finish, and what is kept of it.
 
-    analyse   the video (vidra) -> cues -> Qloo entries -> audience profiles
-              -> the judged appeal to every age group: everything that does not
-              depend on who the video is for, kept as `reports/<id>/report.json`
-    view      one audience over that: local following, fit, swaps and the brief,
+    analyse   the video (vidra) -> cues -> LLM audience profiles -> the judged
+              appeal to every age group: everything that does not depend on who
+              the video is for, kept as `reports/<id>/report.json`
+    view      one audience over that: local relevance, fit, swaps and the brief,
               kept as `views/<audience>.json`
 
-So a second audience costs a few Qloo calls and a few model calls, never the
-video again.
+So a second audience costs only a few fast model calls, never the video again.
 """
 
 from __future__ import annotations
@@ -26,8 +25,6 @@ from . import cues as cue_mod
 from . import extract
 from . import fit as fitting
 from .config import settings
-from .qloo import Qloo
-from .resolve import resolve
 from .swaps import swaps
 
 log = logging.getLogger("culturecheck.report")
@@ -38,7 +35,7 @@ STEPS = {
     "boundaries.evidence": "Finding the cuts", "boundaries": "Splitting into shots",
     "video": "Sampling frames", "cut": "Lining up the words", "describe":
     "Reading every shot", "embed": "Indexing the shots", "cues": "Listing cultural cues",
-    "qloo": "Finding each cue in Qloo", "profiles": "Asking Qloo who each cue reaches",
+    "profiles": "Estimating who each cue reaches",
     "appeal": "Judging who it appeals to",
     "fit": "Scoring the audience", "swaps": "Finding replacements",
     "brief": "Writing the brief",
@@ -79,24 +76,6 @@ def cached_view(report: dict[str, Any], aud: dict[str, Any]) -> Optional[dict[st
     return kept
 
 
-def _slim(cue: dict[str, Any]) -> dict[str, Any]:
-    """A cue as kept: Qloo's raw entity reduced to what the page shows."""
-    raw = cue.pop("entity", None)
-    if raw:
-        props = raw.get("properties") or {}
-        cue["info"] = {"image": (props.get("image") or {}).get("url"),
-                       "about": props.get("short_description") or "",
-                       "tags": [t["name"] for t in (raw.get("tags") or [])
-                                if t.get("type") in ("urn:tag:genre", "urn:tag:genre:place",
-                                                     "urn:tag:category:place",
-                                                     "urn:tag:style:qloo")][:8],
-                     # its most specific genres, which keep a swap in its category
-                     "genres": sorted({t["tag_id"] for t in raw.get("tags") or []
-                                       if t.get("type", "").startswith("urn:tag:genre")},
-                                      key=lambda i: -i.count(":"))[:3]}
-    return cue
-
-
 async def analyse(report_id: str, video: Path, aud: dict[str, Any], *,
                   music: Optional[str] = None, cast: Optional[str] = None,
                   title: Optional[str] = None, on_step: Step = None) -> dict[str, Any]:
@@ -111,22 +90,19 @@ async def analyse(report_id: str, video: Path, aud: dict[str, Any], *,
     merged = await cue_mod.merge(shots, music, cast)
     cues = merged["cues"]
     t1 = time.perf_counter()
-    async with Qloo() as q:
-        say("qloo")
-        await resolve(q, cues)
-        say("profiles")
-        await fitting.profiles(q, cues)
-        calls = q.calls
-    timings["qloo"] = round(time.perf_counter() - t1, 1)
     timings["cues"] = round(t1 - t0 - timings["video"], 1)
+
+    say("profiles")
+    await fitting.profiles(cues, merged["read"], merged["cast"])
+    timings["profiles"] = round(time.perf_counter() - t1, 1)
 
     duration = shots[-1]["end"] if shots else 0.0
     report = {"id": report_id, "title": title or video.stem, "video": video.name,
               "duration": duration, "music": music, "talent": cast, "shots": shots,
-              "cues": [_slim(c) for c in cues], "cast": merged["cast"],
+              "cues": cues, "cast": merged["cast"],
               "read": merged["read"], "created": time.strftime("%Y-%m-%dT%H:%M:%SZ",
                                                               time.gmtime()),
-              "timings": timings, "qloo_calls": calls, "first_audience": aud}
+              "timings": timings, "first_audience": aud}
     _write(folder(report_id) / "report.json", report)
     say("appeal")
     await judged(report)
@@ -157,19 +133,15 @@ async def view(report_id: str, aud: dict[str, Any], *, on_step: Step = None,
     judgement = appeal_mod.for_audience(await judged(report), aud)
     cues = copy.deepcopy(report["cues"])
     t0 = time.perf_counter()
-    async with Qloo() as q:
-        say("fit")
-        await fitting.local(q, cues, aud.get("location"))
-        overall = fitting.rate(cues, aud)
-        say("swaps")
-        found = await swaps(q, cues, aud)
-        calls = q.calls
+    say("fit")
+    await fitting.local(cues, aud.get("location"), report.get("read", ""))
+    overall = fitting.rate(cues, aud)
+    say("swaps")
+    found = await swaps(cues, aud, report.get("read", ""))
     result = {"audience": aud, "label": fitting.describe(aud), "overall": overall,
-              "appeal": judgement,
-              "cues": cues, "swaps": found}
+              "appeal": judgement, "cues": cues, "swaps": found}
     say("brief")
     result["brief"] = await brief_mod.brief(report, result)
-    result["qloo_calls"] = calls
     result["seconds"] = round(time.perf_counter() - t0, 1)
     _write(folder(report_id) / "views" / f"{fitting.key(aud)}.json", result)
     return result

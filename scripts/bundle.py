@@ -2,7 +2,7 @@
 
     python scripts/bundle.py deploy/seed
 
-Holds Qloo responses and ad videos, so that folder must never go in a public repository.
+Holds sample reports and ad videos, so that folder must never go in a public repository.
 """
 
 from __future__ import annotations

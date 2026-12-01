@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "culturecheck"
 version = "0.1.0"
-description = "Shows which age groups a video's cultural cues reach, using Qloo's taste graph"
+description = "Shows which age groups a video's cultural cues reach"
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE", "vidra/LICENSE"]

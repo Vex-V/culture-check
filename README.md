@@ -1,24 +1,27 @@
 # Culture Check
 
-Culture Check shows which age groups a video's cultural cues reach.
+Culture Check estimates which age groups a video's cultural cues reach.
 
 **Live app:** https://culture-check.vercel.app
- 
+
 Upload an ad and choose a target audience. Culture Check finds the brands, places,
-clothes and settings in each shot, looks up who each one reaches in
-[Qloo's taste graph](https://www.qloo.com/), and suggests replacements for the cues
-that miss.
+clothes and settings in each shot, estimates who each one reaches across six age groups
+and two genders, judges whole-video appeal, and suggests same-role replacements for the
+cues that miss.
 
 ## What it shows
 
-- **Who each cue reaches:** Qloo's audience data for each cue, by age and gender.
-- **Who each moment reaches:** the same data shot by shot.
+- **Who each cue reaches:** estimated demographic affinity (−1 to 1) for each cue, by age
+  and gender, with a short explanation of why it skews that way.
+- **Who each moment reaches:** the same affinities mapped shot by shot.
 - **Appeal of the whole video:** a score from −1 to 1 for each of six age groups,
-  judged by a model from Qloo's data and from what cues can't capture, such as tone
-  and humour.
-- **Replacements:** alternatives for cues that miss, scored for the same audience.
-- **A written brief:** what works, what misses and what to change.
-- **An analyst:** answers follow-up questions by querying Qloo.
+  judging both the cues (weighted by salience) and what cues alone can't capture, such as
+  tone, humour, pacing, and story.
+- **Replacements:** same-role alternatives for cues that miss, scored for the target
+  audience.
+- **A written brief:** what works, what misses, and concrete edits to make.
+- **An analyst:** answers follow-up questions using tools to score new ideas, explore
+  categories, re-score for other demographics, or find moments in the video.
 - **Real-world results:** judged appeal next to the reach by age that Meta publishes
   for ads shown in the EU.
 
@@ -26,45 +29,41 @@ that miss.
 
 1. **Read the video.** [vidra](vidra/VENDORED.md) cuts the video into shots of 2–8
    seconds, describes each shot and transcribes the sound.
-2. **Find the cues.** A model merges the shots into a list of cues.
-3. **Match the cues.** Named things go to Qloo's `/search`. Kinds of thing, such as
-   "diner", go to `/v2/tags`.
-4. **Get the audiences.** One `urn:demographics` call returns each cue's affinity for
-   six age groups and two genders. With a city, `/v2/insights` adds its local following.
-5. **Judge the video.** A model scores the whole video for all six age groups, giving
-   more weight to talent, music and brands than to background settings.
-6. **Find replacements.** Qloo proposes alternatives and scores them. A model keeps
-   those that fit the shot.
-7. **Answer questions.** The analyst has five tools:
+2. **Find the cues.** A model merges the shots into a deduplicated list of cultural cues.
+3. **Estimate cue audiences.** Two parallel model draws estimate each cue's relative
+   over-/under-indexing (−1 to 1) across six age groups and two genders, averaged to
+   reduce variance. With a city, an additional call estimates local relevance (0 to 1).
+4. **Judge the video.** A model scores the whole video for all six age groups, giving
+   more weight to talent, music, brands, tone and story than to background settings.
+5. **Find replacements.** A model proposes same-role stand-ins for the lowest-scoring
+   cues and keeps those that meaningfully beat the original.
+6. **Answer questions.** The analyst has five tools:
 
    | Tool | What it does |
    |---|---|
-   | `check_fit` | Scores a named thing or style for the audience |
-   | `explore` | Lists what the audience likes in a category |
+   | `check_fit` | Estimates the demographic profile and fit of any named thing or style |
+   | `explore` | Lists what the audience over-indexes on in a category |
    | `what_if` | Re-scores every cue for another audience |
    | `find_moment` | Searches the video's shots |
    | `cue_detail` | Returns everything held about one cue |
 
-
-
 ## Limits
 
-- Songs are not recognised. Type the soundtrack into the upload form.
+- Songs are not recognised automatically. Type the soundtrack into the upload form.
 - People are not identified from their faces. Type their names into the upload form.
-- Qloo has no audience data for about 40% of cues.
-- Style and setting replacements are weaker than brand and artist replacements.
-- Results vary between runs, because each run reads the cues afresh.
+- Scores are model-estimated cultural affinities, not panel survey measurements.
+- Results vary slightly between runs, because each run reads the video afresh.
 - Uploaded reports are not saved. A report is gone when you leave the page.
 
 ## Run it
 
-Requires Python 3.11 or later, an OpenAI key and a Qloo key.
+Requires Python 3.11 or later and an OpenAI key (`gpt-6-luna` by default).
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -e .
-cp .env.example .env             # add your keys
+cp .env.example .env             # add OPENAI_API_KEY
 culturecheck                     # http://127.0.0.1:8000
 ```
 
@@ -86,14 +85,14 @@ python scripts/bundle.py deploy/seed
 vercel deploy --prod
 ```
 
-Set `OPENAI_API_KEY` and `QLOO_API_KEY` in the project's environment variables, and connect
-a private Blob store. Vercel refuses requests over 4.5 MB, so large videos pass through the
-store and are deleted as soon as the app has fetched them.
+Set `OPENAI_API_KEY` (and optionally `CC_VLM=gpt-6-luna`, `CC_LLM=gpt-6-luna`) in the
+project's environment variables, and connect a private Blob store. Vercel refuses requests
+over 4.5 MB, so large videos pass through the store and are deleted as soon as the app has
+fetched them.
 
 ## Data
 
-Qloo's responses are stored privately and are not in this repository. Uploads are deleted
-after each check. Uploaded frames and transcripts are sent to OpenAI.
+Uploads are deleted after each check. Uploaded frames and transcripts are sent to OpenAI.
 
 ## Licence
 

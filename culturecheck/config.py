@@ -4,7 +4,7 @@ directory, when there is one). Everything else asks `settings()`."""
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
@@ -24,8 +24,6 @@ def _load_env_file(path: Path) -> None:
 @dataclass(frozen=True)
 class Settings:
     data: Path
-    qloo_key: str = field(repr=False)
-    qloo_base: str
     vlm: str
     llm: str
     max_seconds: float
@@ -46,20 +44,14 @@ class Settings:
     def reports(self) -> Path:
         return self.data / "reports"
 
-    @property
-    def qloo_cache(self) -> Path:
-        return self.data / "qloo-cache"
-
 
 def from_env() -> Settings:
     _load_env_file(Path.cwd() / ".env")
     env = os.environ.get
     return Settings(
         data=Path(env("CC_DATA", "data")).resolve(),
-        qloo_key=env("QLOO_API_KEY", ""),
-        qloo_base=env("QLOO_API_BASE", "https://hackathon.api.qloo.com").rstrip("/"),
-        vlm=env("CC_VLM", ""),
-        llm=env("CC_LLM", ""),
+        vlm=env("CC_VLM", "gpt-6-luna"),
+        llm=env("CC_LLM", "gpt-6-luna"),
         max_seconds=float(env("CC_MAX_SECONDS", "90")),
         max_mb=float(env("CC_MAX_MB", "60")),
         per_visitor_day=int(env("CC_PER_VISITOR_DAY", "5")),

@@ -46,7 +46,7 @@ log = logging.getLogger("culturecheck.app")
 STATIC = Path(__file__).parent / "static"
 VIDEO_TYPES = {".mp4", ".mov", ".m4v", ".webm", ".mkv"}
 ID = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
-#: New audiences a visitor may ask for per day (each costs Qloo and model calls).
+#: New audiences a visitor may ask for per day (each costs model calls).
 VIEWS_PER_VISITOR_DAY = 40
 
 #: Vercel refuses a response over 4.5 MB, so a video goes out in ranges below that.

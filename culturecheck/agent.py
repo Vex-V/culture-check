@@ -1,18 +1,14 @@
-"""Follow-up questions about a report, answered by a model that can ask Qloo.
+"""Follow-up questions about a report, answered by an LLM analyst with tools.
 
-The model sees the report (cues, fits, swaps, brief) and has five tools, so it
-answers "what about Olivia Rodrigo instead?" or "what if it were for men over
-45?" with a measurement, not a guess:
+The model sees the report (cues, fits, swaps, brief) and has five tools:
 
-    check_fit    any named thing, or a kind of thing, scored for the audience
-    explore      what the audience likes in a category, optionally of a style
-    what_if      every cue re-scored for another audience (no network: the
-                 profiles are already held)
+    check_fit    estimate the demographic profile and fit of any named thing or style
+    explore      suggest what the audience over-indexes on in a category
+    what_if      re-score every cue for another audience (no network: profiles already held)
     find_moment  where in the video something happens (vidra's search)
     cue_detail   everything held about one cue
 
-Every tool call is returned with the answer, so the page can show what was
-asked of Qloo.
+Every tool call is returned with the answer, so the page can show what was checked.
 """
 
 from __future__ import annotations
@@ -25,45 +21,46 @@ from typing import Any
 
 from . import fit as fitting
 from .config import settings
-from .qloo import AGES, GENDERS, Qloo, QlooError, affinity, entity_id
+from .fit import AGES, GENDERS
+from .models import NUM, STR, arr, complete, obj, strict
 
 log = logging.getLogger("culturecheck.agent")
 
 KINDS = ["artist", "brand", "place", "destination", "movie", "tv_show", "book", "person",
-         "podcast", "tag"]
+         "podcast", "style"]
 ROUNDS = 6
 
 SYSTEM = """You are Culture Check's analyst. A video has been read shot by shot, its cultural
-cues found, and each scored against a target audience with Qloo's taste graph (fit -1..1:
-how much that audience over- or under-indexes on the thing). The video's overall appeal to
-each age group was judged from that evidence plus what cues cannot carry (tone, humour,
-story). Answer the user's follow-up questions about it.
+cues found, and each estimated against a target audience (-1..1: how much that audience
+over- or under-indexes on the thing). The video's overall appeal to each age group was judged
+from those cues plus what cues cannot carry (tone, humour, story). Answer the user's
+follow-up questions about it.
 
 Rules:
-- Any claim about who likes something must come from Qloo: the report below, or a tool call.
-  Use the tools rather than your own taste. If Qloo has no data, say so.
+- Use your tools to score alternative ideas (`check_fit`), brainstorm audience favourites
+  (`explore`), test another demographic (`what_if`), locate moments (`find_moment`), or
+  inspect a cue (`cue_detail`).
 - Be brief and concrete: a few sentences or a short list, with the numbers.
 - Refer to shots by number and time, and to cues by their label, never by their id.
-- The appeal figures are a model's judgement for an age group: say so, and do not credit
-  them to Qloo. A Qloo fit is a measurement.
+- Be transparent that scores are model-estimated audience affinities.
 
 The report:
 {report}"""
 
 TOOLS = [
     {"type": "function", "name": "check_fit", "strict": True,
-     "description": "Score one named thing (or, with kind 'tag', a kind of thing such as "
-                    "'synthwave' or 'food truck') for the current audience with Qloo.",
+     "description": "Estimate the demographic profile and fit (-1..1) of one named thing or "
+                    "style (e.g. 'Olivia Rodrigo', 'synthwave', 'food truck') for the current audience.",
      "parameters": {"type": "object", "additionalProperties": False,
                     "required": ["name", "kind"],
                     "properties": {"name": {"type": "string"},
                                    "kind": {"type": "string", "enum": KINDS}}}},
     {"type": "function", "name": "explore", "strict": True,
-     "description": "What the current audience likes most in a category, optionally kept to "
-                    "a style or genre keyword ('' for none). Ranked by Qloo affinity.",
+     "description": "List what the current audience over-indexes on most in a category, "
+                    "optionally narrowed to a style or genre keyword ('' for none).",
      "parameters": {"type": "object", "additionalProperties": False,
                     "required": ["kind", "keyword"],
-                    "properties": {"kind": {"type": "string", "enum": KINDS[:-1]},
+                    "properties": {"kind": {"type": "string", "enum": KINDS},
                                    "keyword": {"type": "string"}}}},
     {"type": "function", "name": "what_if", "strict": True,
      "description": "Re-score every cue of the video for a different audience.",
@@ -76,19 +73,28 @@ TOOLS = [
      "parameters": {"type": "object", "additionalProperties": False, "required": ["query"],
                     "properties": {"query": {"type": "string"}}}},
     {"type": "function", "name": "cue_detail", "strict": True,
-     "description": "Everything held about one cue: its Qloo match, audience profile by age "
-                    "and gender, and swaps.",
+     "description": "Everything held about one cue: its estimated audience profile by age "
+                    "and gender, note, and swaps.",
      "parameters": {"type": "object", "additionalProperties": False, "required": ["cue_id"],
                     "properties": {"cue_id": {"type": "string"}}}},
 ]
+
+CHECK_FIT_SCHEMA = strict("check_fit", {
+    "age": obj({a: NUM for a in AGES}),
+    "gender": obj({g: NUM for g in GENDERS}),
+    "note": STR,
+})
+
+EXPLORE_SCHEMA = strict("explore", {
+    "results": arr(obj({"name": STR, "affinity": NUM, "why": STR})),
+})
 
 
 def _context(report: dict[str, Any], view: dict[str, Any]) -> str:
     cues = []
     for c in view["cues"]:
         cues.append({"id": c["id"], "label": c["label"], "kind": c["kind"],
-                     "shots": c["shots"], "qloo": c["qloo"]["name"] if c.get("qloo") else None,
-                     "fit": c.get("fit"),
+                     "shots": c["shots"], "fit": c.get("fit"),
                      "peak": fitting.AGE_LABELS[fitting.best_age(c["profile"])]
                      if c.get("profile") else None})
     shots = [{"shot": s["shot"], "t": f"{s['start']:.1f}-{s['end']:.1f}s",
@@ -110,50 +116,48 @@ def _profile_line(p: dict[str, Any]) -> dict[str, Any]:
 
 
 class Tools:
-    def __init__(self, q: Qloo, report: dict[str, Any], view: dict[str, Any]):
-        self.q, self.report, self.view = q, report, view
+    def __init__(self, report: dict[str, Any], view: dict[str, Any]):
+        self.report, self.view = report, view
         self.aud = view["audience"]
 
     async def check_fit(self, name: str, kind: str) -> dict[str, Any]:
-        if kind == "tag":
-            found = await self.q.tags(name, take=8)
-            ids = [t["id"] for t in found if t["id"]]
-            prof = await self.q.demographics(ids) if ids else {}
-            hit = next((t for t in found if t["id"] in prof), None)
-            if not hit:
-                return {"found": False, "note": f"Qloo holds no audience for {name!r}"}
-            matched, pid = hit["name"], hit["id"]
-        else:
-            hits = await self.q.search(name, [kind], take=3)
-            if not hits:
-                return {"found": False, "note": f"no {kind} called {name!r} in Qloo"}
-            matched, pid = hits[0].get("name"), entity_id(hits[0])
-            prof = await self.q.demographics([pid])
-        p = prof.get(pid)
-        if not p:
-            return {"found": True, "matched": matched, "note": "no audience data in Qloo"}
+        prompt = (
+            f"Estimate the relative demographic affinity (-1.0 to +1.0, zero-centered across "
+            f"generations when skewed) of {name!r} (category: {kind}) in the context of this "
+            f"video ({self.report.get('read', '')}). Return `age` for all six brackets, "
+            f"symmetric `gender` scores, and a short `note`."
+        )
+        ans = await complete(prompt, schema=CHECK_FIT_SCHEMA, system=fitting.PROFILE_SYSTEM)
+        p = {
+            "age": {a: round(max(-1.0, min(1.0, float((ans.get("age") or {}).get(a, 0.0)))), 3)
+                    for a in AGES},
+            "gender": {g: round(max(-1.0, min(1.0, float((ans.get("gender") or {}).get(g, 0.0)))), 3)
+                       for g in GENDERS},
+        }
         score = fitting.score(p, self.aud)
-        return {"found": True, "matched": matched, "fit": score,
+        return {"found": True, "matched": name, "fit": score,
                 "verdict": fitting.verdict(score),
-                "peak": fitting.AGE_LABELS[fitting.best_age(p)], **_profile_line(p)}
+                "peak": fitting.AGE_LABELS[fitting.best_age(p)],
+                "note": ans.get("note", ""), **_profile_line(p)}
 
     async def explore(self, kind: str, keyword: str) -> dict[str, Any]:
-        params: dict[str, Any] = {"signal.demographics.age": self.aud["age"], "take": 8}
-        if self.aud.get("gender"):
-            params["signal.demographics.gender"] = self.aud["gender"]
-        if self.aud.get("location"):
-            params["filter.location.query" if kind == "place"
-                   else "signal.location.query"] = self.aud["location"]
-        within = None
-        if keyword.strip():
-            tags = await self.q.tags(keyword, take=3, parent=kind)
-            if tags:
-                within = tags[0]["name"]
-                params["filter.tags"] = [tags[0]["id"]]
-        got = await self.q.insights(kind, params)
-        return {"within": within, "for": fitting.describe(self.aud),
-                "results": [{"name": e.get("name"), "affinity": round(affinity(e) or 0, 3)}
-                            for e in got]}
+        within = keyword.strip() or None
+        scope = f" within the style/genre '{within}'" if within else ""
+        prompt = (
+            f"List 8 specific {kind}s{scope} that strongly over-index with "
+            f"{fitting.describe(self.aud)} and could fit a video like this: "
+            f"{self.report.get('read', '')}. For each, give `name`, estimated `affinity` "
+            f"(0.2 to 1.0 for this audience), and a short `why`."
+        )
+        ans = await complete(prompt, schema=EXPLORE_SCHEMA, system=fitting.PROFILE_SYSTEM)
+        results = [
+            {"name": r["name"],
+             "affinity": round(max(-1.0, min(1.0, float(r.get("affinity") or 0.0))), 2),
+             "why": r.get("why", "")}
+            for r in (ans.get("results") or [])[:8] if r.get("name")
+        ]
+        results.sort(key=lambda r: -r["affinity"])
+        return {"within": within, "for": fitting.describe(self.aud), "results": results}
 
     async def what_if(self, age: str, gender: str) -> dict[str, Any]:
         aud = fitting.audience(age, None if gender == "any" else gender)
@@ -187,7 +191,8 @@ class Tools:
         if cue is None:
             return {"error": f"no cue {cue_id}"}
         return {"label": cue["label"], "why": cue["why"], "shots": cue["shots"],
-                "qloo": cue.get("qloo"), "fit": cue.get("fit"), "local": cue.get("local"),
+                "fit": cue.get("fit"), "local": cue.get("local"),
+                "note": cue.get("profile_note"),
                 "profile": _profile_line(cue["profile"]) if cue.get("profile") else None,
                 "swaps": [{"name": s["name"], "fit": s["fit"], "how": s.get("how")}
                           for s in self.view["swaps"].get(cue_id, [])]}
@@ -210,13 +215,11 @@ def _matching(shots: list[dict[str, Any]], query: str) -> list[dict[str, Any]]:
 def _summary(name: str, args: dict[str, Any], result: dict[str, Any]) -> str:
     """One line for the page: what was asked, and the headline of the answer."""
     if name == "check_fit":
-        if result.get("fit") is None:
-            return f"Qloo: {args['name']} - {result.get('note', 'no data')}"
-        return f"Qloo: {result['matched']} - fit {result['fit']:+.2f}, peaks {result['peak']}"
+        return f"Estimated fit: {result['matched']} — {result['fit']:+.2f}, peaks {result['peak']}"
     if name == "explore":
         top = ", ".join(r["name"] for r in result.get("results", [])[:3])
         within = f" ({result['within']})" if result.get("within") else ""
-        return f"Qloo: top {args['kind']}{within} for {result.get('for')}: {top}"
+        return f"Top {args['kind']}s{within} for {result.get('for')}: {top}"
     if name == "what_if":
         judged = (result.get("appeal") or {}).get("appeal")
         return (f"Re-scored for {result['audience']}: appeal {judged}, "
@@ -233,30 +236,29 @@ async def chat(report: dict[str, Any], view: dict[str, Any],
     from openai import AsyncOpenAI
 
     client = AsyncOpenAI()
-    model = settings().llm or "gpt-5.4-mini"
+    model = settings().llm or "gpt-6-luna"
     convo: list[Any] = [{"role": m["role"], "content": m["content"]}
                         for m in messages[-12:] if m.get("role") in ("user", "assistant")]
     steps: list[dict[str, Any]] = []
-    async with Qloo() as q:
-        tools = Tools(q, report, view)
-        for _ in range(ROUNDS):
-            r = await client.responses.create(
-                model=model, instructions=SYSTEM.format(report=_context(report, view)),
-                input=convo, tools=TOOLS, max_output_tokens=4000)
-            called = [o for o in r.output if o.type == "function_call"]
-            if not called:
-                return {"text": r.output_text, "steps": steps}
-            convo.extend(r.output)
-            for call in called:
-                args = json.loads(call.arguments or "{}")
-                try:
-                    result = await getattr(tools, call.name)(**args)
-                except (QlooError, ValueError, KeyError) as exc:
-                    result = {"error": str(exc)[:300]}
-                if "error" not in result:
-                    steps.append({"tool": call.name, "args": args,
-                                  "summary": _summary(call.name, args, result)})
-                convo.append({"type": "function_call_output", "call_id": call.call_id,
-                              "output": json.dumps(result, ensure_ascii=False)})
+    tools = Tools(report, view)
+    for _ in range(ROUNDS):
+        r = await client.responses.create(
+            model=model, instructions=SYSTEM.format(report=_context(report, view)),
+            input=convo, tools=TOOLS, max_output_tokens=4000)
+        called = [o for o in r.output if o.type == "function_call"]
+        if not called:
+            return {"text": r.output_text, "steps": steps}
+        convo.extend(r.output)
+        for call in called:
+            args = json.loads(call.arguments or "{}")
+            try:
+                result = await getattr(tools, call.name)(**args)
+            except (ValueError, KeyError, RuntimeError) as exc:
+                result = {"error": str(exc)[:300]}
+            if "error" not in result:
+                steps.append({"tool": call.name, "args": args,
+                              "summary": _summary(call.name, args, result)})
+            convo.append({"type": "function_call_output", "call_id": call.call_id,
+                          "output": json.dumps(result, ensure_ascii=False)})
     return {"text": "I could not finish that within the steps I'm allowed; try a narrower "
                     "question.", "steps": steps}

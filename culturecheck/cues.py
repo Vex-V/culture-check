@@ -1,17 +1,12 @@
 """Every shot's answer and what was said, merged into one list of cultural cues.
 
 A cue is one thing that signals taste -- a brand, a setting, a style, a song --
-with the shots it appears in, where it came from (seen, said, or given by the
-user) and how Qloo should be asked about it:
-
-    entity      a named thing: `/search` with `qloo_type` (an artist, a brand,
-                a place, a film, ...)
-    tag         a kind of thing: `/v2/tags` with `lookup` (a cuisine, a style,
-                a genre, a kind of place)
+with the shots it appears in and where it came from (seen, said, or given by
+the user).
 
 One model call merges duplicates across shots ("the Nike swoosh" in shot 2 and
-"Nike trainers" in shot 5 are one cue) and decides the route. The model never
-invents a name: a cue is only `entity` when the shot named it.
+"Nike trainers" in shot 5 are one cue). The model never invents a name: a cue
+only names a specific person, brand, or place when the reading or user named it.
 """
 
 from __future__ import annotations
@@ -23,11 +18,6 @@ from .models import INT, STR, arr, complete, obj, strict
 
 KINDS = ["music", "brand", "place", "setting", "wardrobe", "food_drink", "activity",
          "reference", "aesthetic"]
-
-#: What Qloo can return, and so what an entity cue may be. (`video_game` is
-#: listed by Qloo and refused for hackathon keys.)
-ENTITY_TYPES = ["artist", "brand", "place", "destination", "movie", "tv_show", "book",
-                "person", "podcast"]
 
 SYSTEM = (
     "You turn a frame-by-frame reading of a video into the list of cultural cues "
@@ -42,21 +32,11 @@ PROMPT = """The video, shot by shot (seen: what the frames show; said: the sound
 Merge this into cultural cues.
 - One cue per distinct thing; merge the same thing across shots and list every shot it is in.
 - kind: one of {kinds}.
-- route "entity" only for a specific named thing the reading names (a brand, a named place,
-  an artist, a film, a person named on screen); qloo_type is then one of {types}, and
-  lookup is its name as Qloo would know it ("Nike", "Times Square", "Taylor Swift").
-- route "tag" for a kind of thing: a setting, a style, a cuisine, a genre, an activity,
-  an aesthetic. qloo_type is then the entity type the tag describes best ("place" for a
-  diner or a cuisine, "brand" for a fashion style, "artist" for a music genre, "movie"
-  for a film genre), and lookup is a short tag keyword ("diner", "streetwear",
-  "synth-pop", "skateboarding"). `also`: 2-3 other keywords Qloo might file the same
-  thing under (streetwear: "street style", "urban fashion", "sneaker culture"); empty
-  for an entity.
 - source: "seen", "said" or "given" (given: supplied by the user, below).
-- label: how the report should name it ("1950s chrome diner", "Nike trainers").
-- why: one short line on what it signals.
+- label: how the report should name it ("1950s chrome diner", "Nike trainers", "Sabrina Carpenter").
+- why: one short line on what it signals culturally.
 - weight: 3 when it is central to the video (on screen long, or the product, or the
-  soundtrack), 2 when clearly noticeable, 1 when incidental.
+  soundtrack, or featured talent), 2 when clearly noticeable, 1 when incidental.
 Leave out generic things with no taste signal (a table, a street, a phone), and the
 advertised brand's own product only if it carries no style of its own. Never make a cue of
 a colour, a camera or editing technique, or production polish ("red looks", "glossy ad
@@ -69,10 +49,6 @@ SCHEMA = strict("cues", {
     "cues": arr(obj({
         "kind": {"type": "string", "enum": KINDS},
         "label": STR,
-        "route": {"type": "string", "enum": ["entity", "tag"]},
-        "qloo_type": {"type": "string", "enum": ENTITY_TYPES},
-        "lookup": STR,
-        "also": arr(STR),
         "source": {"type": "string", "enum": ["seen", "said", "given"]},
         "shots": arr(INT),
         "weight": {"type": "integer", "enum": [1, 2, 3]},
@@ -104,17 +80,14 @@ async def merge(shots: list[dict[str, Any]], music: Optional[str] = None,
     given = ""
     if music:
         given += (f"\nGiven by the user -- the soundtrack: {music}. Make it a music cue in "
-                  "every shot, route entity, qloo_type artist, lookup the artist's name "
-                  "(work it out from the track if only a track is given).\n")
+                  "every shot, source given, weight 3.\n")
     if cast:
         given += (f"\nGiven by the user -- who appears: {cast}. Make each named person a cue, "
-                  "kind reference, source given, route entity, qloo_type artist for a "
-                  "musician and person for anyone else, lookup their name, weight 3, in the "
-                  "shots where the reading shows someone who could be them (every shot with "
-                  "a featured person, when it cannot tell).\n")
+                  "kind reference, source given, weight 3, in the shots where the reading "
+                  "shows someone who could be them (every shot with a featured person, when "
+                  "it cannot tell).\n")
     answer = await complete(PROMPT.format(shots=_compact(shots), given=given,
-                                          kinds=", ".join(KINDS),
-                                          types=", ".join(ENTITY_TYPES)),
+                                          kinds=", ".join(KINDS)),
                             schema=SCHEMA, system=SYSTEM)
     known = {s["shot"] for s in shots}
     cues = []

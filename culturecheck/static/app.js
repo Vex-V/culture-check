@@ -249,7 +249,7 @@ async function loadView() {
   }
 }
 
-/* A cue's fit for an audience, from its Qloo profile: culturecheck/fit.py's
+/* A cue's fit for an audience, from its estimated profile: culturecheck/fit.py's
    `score`, so a new audience shows its numbers before the server answers. */
 const GENDER_SHARE = 0.35;
 function score(profile, aud) {
@@ -280,8 +280,8 @@ function provisional() {
   const judged = R.report.appeal?.by_age?.[R.aud.age];
   R.view = { ...R.view, cues, label: label(R.aud), audience: { ...R.aud },
     appeal: judged ? { ...judged, verdict: verdictOf(judged.appeal) } : null,
-    overall: { fit: overall, verdict: verdictOf(overall), counts }, swaps: {}, qloo_calls: 0,
-    brief: { headline: `Re-scored for ${label(R.aud)} from Qloo's audience profiles.`,
+    overall: { fit: overall, verdict: verdictOf(overall), counts }, swaps: {},
+    brief: { headline: `Re-scored for ${label(R.aud)} from the cue profiles.`,
              summary: "Replacements and the brief for this audience are on their way.",
              findings: [], changes: [], keep: [] } };
   renderView();
@@ -321,8 +321,7 @@ function renderView() {
   const c = view.overall.counts;
   $("#r-counts").innerHTML = ["fits", "neutral", "off", "unknown"].filter((k) => c[k])
     .map((k) => `<span class="badge ${k}">${c[k]} ${VERDICT_WORD[k].toLowerCase()}</span>`).join("")
-    + (judged ? `<span class="badge unknown">cue average ${fmtFit(view.overall.fit)} · ${esc(view.label)}</span>` : "")
-    + `<span class="badge unknown">${view.qloo_calls ?? 0} new Qloo calls</span>`;
+    + (judged ? `<span class="badge unknown">cue average ${fmtFit(view.overall.fit)} · ${esc(view.label)}</span>` : "");
   renderAppeal();
   renderAgeMap();
   renderTimeline();
@@ -341,7 +340,7 @@ function renderAppeal() {
   const me = ap.by_age[R.aud.age] || {};
   const chip = (id) => { const c = cueById(id); return c ? `<button class="ref" data-cue="${id}">${esc(c.label)}</button>` : ""; };
   el.innerHTML = `<h2>Who it appeals to</h2>
-    <div class="muted" style="font-size:13px">The whole video, by age: judged from Qloo's evidence for every cue, plus what cues can't carry.</div>
+    <div class="muted" style="font-size:13px">The whole video, by age: judged from the cultural cues plus what cues can't carry.</div>
     <div class="abars">${Object.entries(AGES).map(([k, lbl]) => {
       const v = ap.by_age[k]?.appeal, h = Math.min(50, Math.abs(v ?? 0) * 50);
       const style = (v ?? 0) >= 0 ? `bottom:50%;height:${h}%` : `top:50%;height:${h}%`;
@@ -363,12 +362,12 @@ function renderAppeal() {
   };
 }
 
-/* Which cues reach which age group: Qloo's profiles alone. */
+/* Which cues reach which age group: estimated cue profiles. */
 function renderAgeMap() {
   const map = R.report.age_map || {};
   const el = $("#r-agemap");
   el.innerHTML = `<h2>Which cues reach which age group</h2>
-    <div class="muted" style="font-size:13px">Each cue under the age groups Qloo says over-index on it (affinity ≥ 0.2), strongest first.</div>
+    <div class="muted" style="font-size:13px">Each cue under the age groups estimated to over-index on it (affinity ≥ 0.2), strongest first.</div>
     <div class="agemap">${Object.entries(AGES).map(([k, lbl]) => `
       <div class="colm ${k === R.aud.age ? "me" : ""}"><h4>${lbl}</h4>
         ${(map[k] || []).length ? map[k].map((c) => `<button class="chip" data-cue="${c.id}"><b>${fmtFit(c.value)}</b>${esc(c.label)}</button>`).join("")
@@ -504,7 +503,7 @@ function renderCues() {
         <div style="flex:1;min-width:0">
           <div class="kind">${esc(KIND_LABEL[c.kind] || c.kind)} · ${c.source} · shots ${c.shots.join(", ")}</div>
           <div class="label">${esc(c.label)}</div>
-          <div class="sub">${c.qloo ? `Qloo: ${esc(c.qloo.name)}${c.qloo.kind === "tag" ? " (tag)" : ""}` : "Not in Qloo with audience data"}</div>
+          <div class="sub">${c.profile_note ? esc(c.profile_note) : (c.profile ? "Estimated audience profile" : "Not scored")}</div>
         </div>
         <span class="badge ${c.verdict}">${VERDICT_WORD[c.verdict]}</span>
       </div>
@@ -553,7 +552,7 @@ function renderChat() {
   const other = R.aud.age === "55_and_older" ? "24_and_younger" : "55_and_older";
   const ideas = [
     worst && `Why does "${worst.label}" miss, and what should replace it?`,
-    music ? `What music would this audience rather hear than ${music.qloo?.name || music.label}?` : "What music would this audience want over this video?",
+    music ? `What music would this audience rather hear than ${music.label}?` : "What music would this audience want over this video?",
     `What if it were for ${AGES[other].toLowerCase()} instead?`,
     "Which brands does this audience love that would suit this video?",
   ].filter(Boolean);
@@ -567,7 +566,7 @@ async function ask(text) {
   const log = chatLog();
   log.push({ role: "user", content: text });
   renderChat();
-  $("#c-log").insertAdjacentHTML("beforeend", `<div class="typing" id="c-typing">Thinking, and asking Qloo…</div>`);
+  $("#c-log").insertAdjacentHTML("beforeend", `<div class="typing" id="c-typing">Thinking…</div>`);
   $("#c-log").scrollTop = 1e6;
   try {
     const res = await post("/api/chat", { report: R.report, view: R.view, ...R.aud,

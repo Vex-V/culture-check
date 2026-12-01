@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Culture Check</title>
-<meta name="description" content="Shows which age groups a video's cultural cues reach, using Qloo's taste graph.">
+<meta name="description" content="Shows which age groups a video's cultural cues reach.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -19,7 +19,7 @@
       <a href="/" id="nav-upload">Upload</a>
       <a href="/tested" id="nav-tested">Real-world results</a>
     </nav>
-    <span class="by">Built on vidra and Qloo</span>
+    <span class="by">Built on vidra</span>
   </div>
 </header>
 
@@ -28,10 +28,10 @@
     <div>
       <h1>Does your video speak to <em>the audience you made it for?</em></h1>
       <p class="lede">Culture Check finds the brands, places, clothes and settings in your video
-        and shows which age groups each one reaches, using Qloo's audience data.</p>
+        and estimates which age groups each one reaches.</p>
       <ol class="how">
         <li><span>01</span><div><b>Read the video.</b> <span class="muted">It describes each shot and transcribes the sound to find the cues.</span></div></li>
-        <li><span>02</span><div><b>Ask Qloo who each cue reaches.</b> <span class="muted">Each cue gets its audience by age and gender, and its following in your city.</span></div></li>
+        <li><span>02</span><div><b>Score who each cue reaches.</b> <span class="muted">Each cue gets an estimated affinity by age and gender, and its relevance in your city.</span></div></li>
         <li><span>03</span><div><b>Fix what misses.</b> <span class="muted">It suggests replacements, writes a brief and answers follow-up questions.</span></div></li>
       </ol>
     </div>
@@ -67,7 +67,7 @@
           <input type="text" id="up-cast" placeholder="e.g. Sabrina Carpenter">
         </div>
       </div>
-      <p class="muted" style="font-size:12.5px;margin:8px 0 0">People are never identified from their faces: name the talent and Qloo scores them.</p>
+      <p class="muted" style="font-size:12.5px;margin:8px 0 0">People are never identified from their faces: name the talent so they get scored.</p>
       <button class="btn wide" id="go" disabled>Check it</button>
       <div class="err" id="up-err"></div>
     </form>
@@ -103,7 +103,7 @@
     <span class="sep"></span>
     <input type="text" id="r-loc" placeholder="City (optional)">
     <button class="btn ghost" id="r-apply" style="padding:6px 12px">Check</button>
-    <span class="typing hidden" id="r-busy">Asking Qloo…</span>
+    <span class="typing hidden" id="r-busy">Scoring audience…</span>
   </div>
 
   <div id="r-body">
@@ -132,7 +132,7 @@
             <span><i class="fill-fits"></i>fits the audience</span>
             <span><i class="fill-neutral"></i>neutral</span>
             <span><i class="fill-off"></i>works against it</span>
-            <span><i class="fill-unknown"></i>no Qloo audience data</span>
+            <span><i class="fill-unknown"></i>not scored</span>
           </div>
         </section>
         <section class="card pad brief" id="r-brief"></section>
@@ -140,7 +140,7 @@
       <aside class="card chat">
         <div class="pad" style="padding-bottom:10px;border-bottom:1px solid var(--line)">
           <h3>Ask the analyst</h3>
-          <div class="muted" style="font-size:13px">Answers use Qloo's data.</div>
+          <div class="muted" style="font-size:13px">Ask about swaps, other audiences, or specific moments.</div>
         </div>
         <div class="log" id="c-log"></div>
         <div class="suggest" id="c-suggest"></div>
@@ -148,7 +148,7 @@
       </aside>
     </div>
 
-    <div class="section-head"><h2>Every cue, measured</h2><span class="muted">Bar: Qloo's fit for this audience, −1 to 1.</span></div>
+    <div class="section-head"><h2>Every cue, scored</h2><span class="muted">Bar: estimated affinity for this audience, −1 to 1.</span></div>
     <div class="cues" id="r-cues"></div>
   </div>
 </main>
@@ -164,7 +164,7 @@
   <div id="t-body"></div>
 </main>
 
-<footer><div class="wrap">Culture Check · <a href="https://github.com/Vex-V/culture-check">Code</a> · Built on <a href="https://github.com/Vex-V/culture-check/tree/main/vidra">vidra</a> and <a href="https://www.qloo.com/">Qloo</a> · Uploads are deleted after the check. Frames and transcripts are sent to OpenAI.</div></footer>
+<footer><div class="wrap">Culture Check · <a href="https://github.com/Vex-V/culture-check">Code</a> · Built on <a href="https://github.com/Vex-V/culture-check/tree/main/vidra">vidra</a> · Uploads are deleted after the check. Frames and transcripts are sent to OpenAI.</div></footer>
 <script src="/static/app.js"></script>
 </body>
 </html>

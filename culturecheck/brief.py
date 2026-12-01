@@ -1,9 +1,7 @@
-"""The report's written brief: what the numbers say, in a strategist's words.
+"""The report's written brief: what the analysis says, in a strategist's words.
 
-Written last, from everything measured: the cues and their Qloo fit, who each
-one actually reaches, the local following and the swaps. It may only cite cues
-and shots that exist,
-and every claim about who likes what must come from Qloo's numbers.
+Written last, from the estimated cue profiles, local relevance, judged appeal,
+and proposed swaps. It may only cite cues and shots that exist.
 """
 
 from __future__ import annotations
@@ -14,25 +12,26 @@ from typing import Any
 from . import fit as fitting
 from .models import INT, STR, arr, complete, obj, strict
 
-SYSTEM = ("You are a brand strategist writing a short, concrete brief. Every claim about "
-          "who likes what comes from the Qloo numbers you are given, never from your own "
-          "assumptions; where Qloo has no data, say so.")
+SYSTEM = (
+    "You are a brand strategist writing a short, concrete brief. Ground every claim in "
+    "the estimated audience fit numbers, appeal judgement, and swaps you are given."
+)
 
 PROMPT = """Target audience: {audience}.
-The video, before any audience data: {read}
+The video, before any audience scoring: {read}
 On screen: {cast}
 How much the video as a whole appeals to {age}, on -1..1: {appeal} ({appeal_verdict}).
 {appeal_reason}
-That figure is a model's judgement from the Qloo evidence and what the cues cannot carry, for
-the age group alone. Word it as a judgement about {age}: never credit it to Qloo, and never
-apply it to a gender or a city.
-The plain average of the cues' Qloo fit: {overall} ({verdict}).
+That figure is the whole-video appeal judgement for the age group alone. Word it as a
+judgement about {age}: never apply it to a gender or a city.
+The weighted average of the cues' estimated fit for {audience}: {overall} ({verdict}).
 
-Cues (fit is Qloo's, for this audience; peak is the age group Qloo says likes it most;
-local is its following in the audience's location, 0..1, when one was given):
+Cues (fit is the estimated affinity for this audience on -1..1; peak is the age group it
+skews toward most; local is its estimated relevance in the audience's location, 0..1, when
+one was given):
 {cues}
 
-Qloo's replacements for the cues that miss:
+Proposed replacements for the cues that miss:
 {swaps}
 
 Write the brief:
@@ -56,10 +55,11 @@ SCHEMA = strict("brief", {
 def _cue_line(c: dict[str, Any]) -> str:
     entry: dict[str, Any] = {"id": c["id"], "label": c["label"], "kind": c["kind"],
                              "shots": c["shots"], "weight": c.get("weight"),
-                             "qloo": c["qloo"]["name"] if c.get("qloo") else None,
                              "fit": c.get("fit")}
     if c.get("profile"):
         entry["peak"] = fitting.AGE_LABELS[fitting.best_age(c["profile"])]
+    if c.get("profile_note"):
+        entry["note"] = c["profile_note"]
     if c.get("local") is not None:
         entry["local"] = c["local"]
     return json.dumps(entry, ensure_ascii=False)

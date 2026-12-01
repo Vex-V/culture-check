@@ -44,10 +44,10 @@ def main() -> None:
     v = report.load_view(rid, aud)
     print(f"\n{v['label']}: overall {v['overall']}  ({time.perf_counter() - t0:.1f}s)\n")
     for c in sorted(v["cues"], key=lambda c: (c["fit"] is None, c["fit"] or 0)):
-        q = c["qloo"]["name"] if c.get("qloo") else "-"
         peak = fit.AGE_LABELS[fit.best_age(c["profile"])] if c.get("profile") else ""
+        note = c.get("profile_note") or c["kind"]
         print(f"  {c['id']:4} {str(c['fit']):>6} {c['verdict']:8} "
-              f"peak={peak:9} local={c.get('local')!s:5} {c['label'][:34]:34} -> {q}")
+              f"peak={peak:9} local={c.get('local')!s:5} {c['label'][:34]:34} | {note[:50]}")
     print("\nswaps:")
     for cid, got in v["swaps"].items():
         print(f"  {cid}: " + "; ".join(f"{s['name']} ({s['fit']})" for s in got))

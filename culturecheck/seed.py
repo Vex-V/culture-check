@@ -1,6 +1,7 @@
 """The example reports, copied from the image into the writable data folder.
 
-They hold Qloo's responses, so they are in the deployment and never in the repo.
+They hold pre-generated sample reports and ad videos, so they are in the
+deployment and never in the repo.
 """
 
 from __future__ import annotations

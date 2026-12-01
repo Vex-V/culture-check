@@ -242,10 +242,11 @@ nav.tabs a.on { color: var(--ink); background: var(--soft); }
 .fitrow { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; }
 .fitrow .n { font: 600 13px var(--mono); min-width: 46px; text-align: right; }
 
-.ages { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; align-items: end; }
+.ages { display: grid; grid-template-columns: repeat(6, 1fr); gap: 5px; align-items: end; }
 .ages .col { display: grid; gap: 3px; text-align: center; }
-.ages .bar { height: 34px; position: relative; background: var(--soft); border-radius: 3px; }
-.ages .bar i { position: absolute; left: 0; right: 0; border-radius: 2px; }
+.ages .col b { font: 600 10px var(--mono); line-height: 1; }
+.ages .bar { height: 42px; position: relative; background: var(--soft); border-radius: 4px; }
+.ages .bar i { position: absolute; left: 2px; right: 2px; border-radius: 2px; }
 .ages .bar::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: var(--line); }
 .ages .col span { font: 10px var(--mono); color: var(--muted); }
 .ages .col.me span { color: var(--ink); font-weight: 700; }

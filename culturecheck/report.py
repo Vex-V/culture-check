@@ -79,6 +79,28 @@ def cached_view(report: dict[str, Any], aud: dict[str, Any]) -> Optional[dict[st
     return kept
 
 
+def all_cached_views(report: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Every pre-scored view kept on disk for this report, keyed as
+    `age|gender|location` to match `app.js`'s `audKey`."""
+    views_dir = folder(report["id"]) / "views"
+    if not views_dir.is_dir():
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for path in sorted(views_dir.glob("*.json")):
+        try:
+            kept = json.loads(path.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        aud = kept.get("audience") or {}
+        if not aud.get("age"):
+            continue
+        if "appeal" in report:
+            kept["appeal"] = appeal_mod.for_audience(report["appeal"], aud)
+        k = f"{aud['age']}|{aud.get('gender') or ''}|{aud.get('location') or ''}"
+        out[k] = kept
+    return out
+
+
 async def analyse(report_id: str, video: Path, aud: dict[str, Any], *,
                   music: Optional[str] = None, cast: Optional[str] = None,
                   title: Optional[str] = None, on_step: Step = None) -> dict[str, Any]:

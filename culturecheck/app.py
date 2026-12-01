@@ -281,7 +281,8 @@ def _report(report_id: str) -> dict[str, Any]:
 
 @app.get("/api/reports/{report_id}")
 async def get_report(report_id: str) -> dict[str, Any]:
-    return _shown(_report(report_id))
+    found = _report(report_id)
+    return {**_shown(found), "cached_views": report.all_cached_views(found)}
 
 
 class Asked(BaseModel):

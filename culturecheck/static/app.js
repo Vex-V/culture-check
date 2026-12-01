@@ -176,7 +176,7 @@ async function check(file, aud) {
 
 /* ------------------------------------------------------------ report */
 
-const R = { report: null, view: null, aud: null, chats: {}, cue: null, frames: null };
+const R = { report: null, view: null, aud: null, chats: {}, cue: null, frames: null, cachedViews: {} };
 
 function audFromUrl(rep) {
   const q = new URLSearchParams(location.search);
@@ -200,6 +200,8 @@ async function openReport(id) {
   }
   R.frames = null;
   R.view = null;
+  R.cachedViews = rep.cached_views || {};
+  delete rep.cached_views;
   showReport(rep, `/api/reports/${id}/video`);
   await loadView();
 }
@@ -208,8 +210,10 @@ async function openReport(id) {
 async function openHeld(rep, view, frames, video) {
   R.frames = frames;
   R.view = null;
+  R.cachedViews = {};
   showReport(rep, video);
   R.view = view;
+  if (view?.audience) R.cachedViews[audKey({ age: view.audience.age, gender: view.audience.gender || "", location: view.audience.location || "" })] = view;
   renderView();
 }
 
@@ -219,7 +223,9 @@ function showReport(rep, video) {
   show("report");
   document.title = `${rep.title} · Culture Check`;
   $("#r-title").textContent = rep.title;
-  $("#r-meta").textContent = `${Math.round(rep.duration)} seconds · ${rep.shots.length} shots · ${rep.cues.length} cultural cues${rep.music ? " · soundtrack: " + rep.music : ""}${rep.talent ? " · featuring " + rep.talent : ""}${R.frames ? " · not saved: this report goes when you leave the page" : ""}`;
+  const tel = rep.telemetry || {};
+  const telBits = [tel.aspect_ratio && tel.aspect_ratio.split(" ")[0], tel.cuts_per_sec ? `${tel.cuts_per_sec} cuts/s` : ""].filter(Boolean).join(" · ");
+  $("#r-meta").textContent = `${Math.round(rep.duration)} seconds · ${rep.shots.length} shots · ${rep.cues.length} cultural cues${telBits ? " · " + telBits : ""}${rep.music ? " · soundtrack: " + rep.music : ""}${rep.talent ? " · featuring " + rep.talent : ""}${R.frames ? " · not saved: this report goes when you leave the page" : ""}`;
   const v = $("#r-video");
   v.src = video;
   v.ontimeupdate = tick;
@@ -241,10 +247,17 @@ async function loadView() {
   if (R.aud.gender) q.set("gender", R.aud.gender);
   if (R.aud.location) q.set("loc", R.aud.location);
   if (!R.frames) history.replaceState({}, "", `/r/${id}?${q}`);
+  const hit = R.cachedViews[audKey(R.aud)];
+  if (hit) {
+    R.view = hit;
+    renderView();
+    return;
+  }
   if (R.view) provisional();
   $("#r-busy").classList.remove("hidden");
   try {
     R.view = await post("/api/view", { report: R.report, ...R.aud });
+    R.cachedViews[audKey(R.aud)] = R.view;
     renderView();
   } catch (err) {
     $("#r-headline").textContent = err.message;
@@ -360,6 +373,7 @@ function renderAppeal() {
     ${me.away?.length ? `<div class="kind" style="margin-top:8px">Pushes them away</div><div class="refs">${me.away.map(chip).join("")}</div>` : ""}
     ${ap.factors?.length ? `<div class="kind" style="margin-top:10px">Beyond the cues</div><div class="factors">${ap.factors.map((f) =>
       `<span class="factor" title="${esc(f.note)}">${esc(f.factor)} <em>→ ${f.toward === "none" ? "everyone" : esc(AGES[f.toward])}</em></span>`).join("")}</div>` : ""}
+    ${R.report.audio_profile ? `<div class="kind" style="margin-top:10px">Soundtrack & voice</div><p class="muted" style="font-size:13px;margin:4px 0 0">${esc([R.report.audio_profile.music_present && R.report.audio_profile.music_genre_era !== "none" ? `Music: ${R.report.audio_profile.music_genre_era}` : "", R.report.audio_profile.voice_present && R.report.audio_profile.voice_profile !== "none" ? `Voice: ${R.report.audio_profile.voice_profile}` : ""].filter(Boolean).join(" · ") || R.report.audio_profile.audio_summary || "")}</p>` : ""}
     <p class="muted" style="font-size:13px;margin-top:12px">${esc(ap.summary || "")}</p>`;
   wireRefs(el);
   for (const col of el.querySelectorAll(".abars .col")) col.onclick = () => {
@@ -480,9 +494,14 @@ function renderBrief() {
 function ageBars(cue) {
   if (!cue.profile) return "";
   return `<div class="ages">${Object.entries(AGES).map(([k, lbl]) => {
-    const v = cue.profile.age[k] ?? 0, h = Math.min(50, Math.abs(v) * 50);
-    const style = v >= 0 ? `bottom:50%;height:${h}%` : `top:50%;height:${h}%`;
-    return `<div class="col ${k === R.aud.age ? "me" : ""}"><div class="bar"><i class="fill-${verdictOf(v)}" style="${style}"></i></div><span>${lbl}</span></div>`;
+    const v = cue.profile.age[k] ?? 0;
+    const h = v === 0 ? 0 : Math.min(50, Math.max(8, Math.abs(v) * 65));
+    const cls = v >= 0.03 ? "fits" : v <= -0.03 ? "off" : "neutral";
+    const op = Math.abs(v) >= 0.2 ? 1 : 0.65;
+    const style = v >= 0 ? `bottom:50%;height:${h}%;opacity:${op}` : `top:50%;height:${h}%;opacity:${op}`;
+    return `<div class="col ${k === R.aud.age ? "me" : ""}" title="${lbl}: ${fmtFit(v)}">
+      <b style="color:var(--${cls})">${fmtFit(v)}</b>
+      <div class="bar"><i class="fill-${cls}" style="${style}"></i></div><span>${lbl}</span></div>`;
   }).join("")}</div>`;
 }
 
@@ -648,7 +667,7 @@ async function tested() {
   show("tested");
   document.title = "Real-world results · Culture Check";
   const groups = await api("/api/tested").catch(() => []);
-  $("#t-caveat").textContent = groups.length ? "A handful of ads shows the method, not its accuracy. Judged appeal and share of reach are different scales: compare the shapes. Meta's reach also depends on the advertiser's targeting, its delivery system and who uses Meta, and these ads reach a similar age mix when targeting is the same. Reach is Meta's own estimate." : "";
+  $("#t-caveat").textContent = groups.length ? "Predicted reach combines Meta's baseline EU age prior with the app's creative appeal inside the advertiser's targeting window. Actual Meta delivery also depends on hidden placement choices (Facebook vs. Instagram), custom audiences, and bidding objectives, so small-reach or single-placement ads can diverge sharply from creative appeal." : "";
   $("#t-body").innerHTML = groups.length ? groups.map((g) => `
     <section class="tested-group">
       <h2>${esc(g.brand)}</h2>

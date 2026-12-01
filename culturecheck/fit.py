@@ -1,5 +1,6 @@
-"""How well each cue fits an audience, estimated by an LLM across all six age
-groups and two genders.
+"""How well each cue fits an audience, estimated by an LLM across Meta's six
+standard adult age groups (18-24, 25-34, 35-44, 45-54, 55-64, 65+) and two
+genders, plus a Meta delivery reach predictor built on platform age priors.
 
 Every cue gets a demographic profile (`age` across six brackets and `gender`
 for male/female, each on -1..1 representing relative over-/under-indexing).
@@ -15,15 +16,57 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
+import re
 from typing import Any, Optional
 
 from .models import NUM, STR, arr, complete, obj, strict
 
-AGES = ["24_and_younger", "25_to_29", "30_to_34", "35_to_44", "45_to_54", "55_and_older"]
+#: Meta's standard 6 adult age brackets, enabling 1-to-1 calibration against
+#: Meta EU Ad Library delivery tables.
+AGES = ["18_to_24", "25_to_34", "35_to_44", "45_to_54", "55_to_64", "65_and_older"]
 GENDERS = ["male", "female"]
 
-AGE_LABELS = {"24_and_younger": "under 25", "25_to_29": "25-29", "30_to_34": "30-34",
-              "35_to_44": "35-44", "45_to_54": "45-54", "55_and_older": "55+"}
+AGE_LABELS = {
+    "18_to_24": "18-24",
+    "25_to_34": "25-34",
+    "35_to_44": "35-44",
+    "45_to_54": "45-54",
+    "55_to_64": "55-64",
+    "65_and_older": "65+",
+}
+
+#: Midpoints and numeric bounds for each Meta bucket (matching Meta Ad Library).
+AGE_BOUNDS = {
+    "18_to_24": (18, 24, 21.0),
+    "25_to_34": (25, 34, 29.5),
+    "35_to_44": (35, 44, 39.5),
+    "45_to_54": (45, 54, 49.5),
+    "55_to_64": (55, 64, 59.5),
+    "65_and_older": (65, 99, 70.0),
+}
+
+#: Baseline EU Meta broad-targeting (18-65+) delivery share prior across ages.
+META_PRIOR = {
+    "18_to_24": 0.17,
+    "25_to_34": 0.33,
+    "35_to_44": 0.22,
+    "45_to_54": 0.14,
+    "55_to_64": 0.09,
+    "65_and_older": 0.05,
+}
+
+#: Temperature controlling how strongly creative appeal (-1..1) shifts delivery
+#: away from Meta's baseline population prior within a targeting window.
+REACH_BETA = 0.75
+
+#: Graceful mapping for legacy Qloo-era age keys in URLs or scripts.
+LEGACY_AGES = {
+    "24_and_younger": "18_to_24",
+    "25_to_29": "25_to_34",
+    "30_to_34": "25_to_34",
+    "55_and_older": "55_to_64",
+}
 
 #: How much the gender lean counts against the age one, when a gender is given.
 GENDER_SHARE = 0.35
@@ -37,9 +80,9 @@ PROFILE_DRAWS = 2
 PROFILE_SYSTEM = (
     "You are a cultural research strategist estimating demographic affinity indices for "
     "cultural cues in a video. Scores measure RELATIVE over- or under-indexing versus the "
-    "general population (-1 to +1), not whether a cue is merely acceptable. Avoid positivity "
-    "bias: if a cue skews strongly toward one generation or gender, the opposite groups must "
-    "be negative."
+    "general adult population (-1 to +1), not whether a cue is merely acceptable. Avoid "
+    "positivity bias: if a cue skews strongly toward one generation or gender, the opposite "
+    "groups must be negative."
 )
 
 PROFILE_PROMPT = """The video: {read}
@@ -50,7 +93,8 @@ Cues to profile:
 
 For each cue, estimate its relative demographic affinity (-1.0 to +1.0) in the context of
 how it is used in this video:
-- `age`: a score for each of the six age brackets:
+- `age`: a score for each of the six adult age brackets (18-24, 25-34, 35-44, 45-54,
+  55-64, 65+):
   - +0.7 to +1.0: defining cultural touchstone for this age group
   - +0.2 to +0.6: clearly over-indexes with this age group
   - -0.15 to +0.15: age-agnostic / broad mainstream
@@ -96,8 +140,13 @@ def _clamp(value: Any, lo: float = -1.0, hi: float = 1.0) -> float:
     return max(lo, min(hi, float(value or 0.0)))
 
 
+def normalize_age(age: str) -> str:
+    return LEGACY_AGES.get(age, age)
+
+
 def audience(age: str, gender: Optional[str] = None,
              location: Optional[str] = None) -> dict[str, Any]:
+    age = normalize_age(age)
     if age not in AGES:
         raise ValueError(f"age must be one of {', '.join(AGES)}")
     if gender not in (None, "", *GENDERS):
@@ -107,7 +156,8 @@ def audience(age: str, gender: Optional[str] = None,
 
 
 def describe(aud: dict[str, Any]) -> str:
-    parts = [AGE_LABELS[aud["age"]]]
+    age = normalize_age(aud["age"])
+    parts = [AGE_LABELS.get(age, age)]
     if aud.get("gender"):
         parts.append("women" if aud["gender"] == "female" else "men")
     text = " ".join(parts) if len(parts) == 1 else f"{parts[1]} {parts[0]}"
@@ -117,7 +167,22 @@ def describe(aud: dict[str, Any]) -> str:
 def key(aud: dict[str, Any]) -> str:
     """A file-safe name for one audience."""
     loc = "".join(ch if ch.isalnum() else "-" for ch in (aud.get("location") or "").lower())
-    return "_".join(p for p in (aud["age"], aud.get("gender") or "any", loc.strip("-")) if p)
+    return "_".join(p for p in (normalize_age(aud["age"]), aud.get("gender") or "any",
+                                loc.strip("-")) if p)
+
+
+def _age_value(age_map_dict: dict[str, Any], age: str) -> float:
+    """Read an age score, with graceful fallback if a cached report uses legacy keys."""
+    if age in age_map_dict:
+        return float(age_map_dict[age])
+    if age == "18_to_24" and "24_and_younger" in age_map_dict:
+        return float(age_map_dict["24_and_younger"])
+    if age == "25_to_34" and ("25_to_29" in age_map_dict or "30_to_34" in age_map_dict):
+        vals = [float(age_map_dict[k]) for k in ("25_to_29", "30_to_34") if k in age_map_dict]
+        return sum(vals) / len(vals)
+    if age in ("55_to_64", "65_and_older") and "55_and_older" in age_map_dict:
+        return float(age_map_dict["55_and_older"])
+    return 0.0
 
 
 def score(profile: Optional[dict[str, Any]], aud: dict[str, Any]) -> Optional[float]:
@@ -125,7 +190,7 @@ def score(profile: Optional[dict[str, Any]], aud: dict[str, Any]) -> Optional[fl
     its gender affinity when a gender is given. None with no profile."""
     if not profile:
         return None
-    fit = float(profile["age"].get(aud["age"], 0.0))
+    fit = _age_value(profile.get("age") or {}, normalize_age(aud["age"]))
     if aud.get("gender"):
         fit = (1 - GENDER_SHARE) * fit + GENDER_SHARE * float(
             (profile.get("gender") or {}).get(aud["gender"], 0.0))
@@ -139,13 +204,57 @@ def verdict(fit: Optional[float]) -> str:
 
 
 def best_age(profile: dict[str, Any]) -> str:
-    return max(profile["age"], key=lambda a: profile["age"][a])
+    ages = profile.get("age") or {}
+    return max(AGES, key=lambda a: _age_value(ages, a))
+
+
+def parse_target_window(target: Optional[str]) -> list[str]:
+    """Parse a Meta targeting string like '18–44', '25–65+', or '18-65+' into
+    the subset of `AGES` included in that window."""
+    if not target:
+        return list(AGES)
+    m = re.search(r"(\d+)\s*[–\-to]+\s*(\d+)(\+?)", target)
+    if not m:
+        return list(AGES)
+    lo = int(m.group(1))
+    hi = 99 if m.group(3) == "+" else int(m.group(2))
+    chosen = [a for a in AGES if AGE_BOUNDS[a][0] >= lo and AGE_BOUNDS[a][1] <= hi]
+    return chosen or list(AGES)
+
+
+def predict_reach(by_age: dict[str, Any], target: Optional[str] = None,
+                  beta: float = REACH_BETA) -> dict[str, Any]:
+    """Predict Meta EU delivery reach shares (%) and reach-weighted mean age
+    from per-age appeal scores (-1..1), combining Meta's baseline platform prior
+    with exponential lift masked to `target`."""
+    window = parse_target_window(target)
+    scores: dict[str, float] = {}
+    for a in window:
+        raw = by_age.get(a)
+        if isinstance(raw, dict):
+            val = raw.get("appeal")
+        elif raw is not None:
+            val = raw
+        else:
+            # Fallback for legacy cached appeal dicts
+            flat = {k: (v.get("appeal") if isinstance(v, dict) else v)
+                    for k, v in by_age.items() if (v.get("appeal") if isinstance(v, dict) else v) is not None}
+            val = _age_value(flat, a)
+        scores[a] = _clamp(val) if val is not None else 0.0
+
+    weights = {a: META_PRIOR[a] * math.exp(beta * scores[a]) for a in window}
+    total = sum(weights.values()) or 1.0
+    by_key = {a: round(100.0 * weights[a] / total, 1) for a in window}
+    shares = {AGE_LABELS[a]: by_key[a] for a in window}
+    mean_age = round(sum((weights[a] / total) * AGE_BOUNDS[a][2] for a in window), 2)
+    return {"target": target or "18–65+", "shares": shares, "by_key": by_key,
+            "mean_age": mean_age}
 
 
 async def profiles(cues: list[dict[str, Any]], read: str = "", cast: str = "",
                    draws: int = PROFILE_DRAWS) -> None:
     """Sets `profile` (and `profile_note`) on every cue by averaging `draws`
-    independent LLM estimates across all 6 age groups and 2 genders."""
+    independent LLM estimates across all 6 Meta age groups and 2 genders."""
     if not cues:
         return
     items = "\n".join(json.dumps({"cue": c["id"], "label": c["label"], "kind": c["kind"],
@@ -219,8 +328,12 @@ def age_map(cues: list[dict[str, Any]], top: int = 8) -> dict[str, list[dict[str
     every audience."""
     out: dict[str, list[dict[str, Any]]] = {a: [] for a in AGES}
     for c in cues:
-        for age, value in ((c.get("profile") or {}).get("age") or {}).items():
-            if value >= REACHES and age in out:
+        ages = (c.get("profile") or {}).get("age") or {}
+        if not ages:
+            continue
+        for age in AGES:
+            value = _age_value(ages, age)
+            if value >= REACHES:
                 out[age].append({"id": c["id"], "label": c["label"], "value": round(value, 2),
                                  "weight": c.get("weight", 1)})
     for age in out:
@@ -237,7 +350,7 @@ def shot_ages(cues: list[dict[str, Any]], shots: list[dict[str, Any]]) -> list[d
     for s in shots:
         here = [c for c in cues if s["shot"] in c["shots"] and c.get("profile")]
         weights = sum(c.get("weight", 1) for c in here)
-        ages = {a: (round(sum(c["profile"]["age"].get(a, 0.0) * c.get("weight", 1)
+        ages = {a: (round(sum(_age_value(c["profile"]["age"], a) * c.get("weight", 1)
                               for c in here) / weights, 3) if weights else None)
                 for a in AGES}
         out.append({"shot": s["shot"], "ages": ages, "cues": len(here)})

@@ -26,13 +26,24 @@ def models():
 async def complete(prompt: str, schema: Optional[dict[str, Any]] = None,
                    system: Optional[str] = None, max_output_tokens: int = 8000) -> Any:
     """One LLM call, through the library's wrapper: a concurrency cap, JSON
-    parsed for a schema, and any failure raised as `ModelFailed`."""
-    from vidra.shared.models.base import calls
+    parsed for a schema, and any failure raised as `ModelFailed` (with one
+    retry on transient timeouts)."""
+    import asyncio
+    from vidra.shared.models.base import ModelFailed, calls
 
     llm = calls("llm", models().llm)
     t0 = time.perf_counter()
-    answer = await llm.complete(prompt, schema=schema, system=system,
-                                max_output_tokens=max_output_tokens)
+    for attempt in range(2):
+        try:
+            answer = await llm.complete(prompt, schema=schema, system=system,
+                                        max_output_tokens=max_output_tokens)
+            break
+        except ModelFailed as exc:
+            if attempt == 0 and "timed out" in str(exc).lower():
+                log.warning("llm %s timed out; retrying once", (schema or {}).get("name", "text"))
+                await asyncio.sleep(2)
+                continue
+            raise
     log.info("llm %s: %.1fs", (schema or {}).get("name", "text"), time.perf_counter() - t0)
     return answer
 

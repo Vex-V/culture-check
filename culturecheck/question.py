@@ -1,73 +1,108 @@
 """The question vidra asks of every shot, registered with the library at
 start-up.
 
-    culture     what in this shot signals taste: the setting and its era,
-                named places, brands, what people wear, eat and do, works and
-                people referenced, the visual style, the words on screen.
+Designed for a single VLM pass per shot within vidra's 12-field limit:
+captures both cultural cues (setting, brands, unified cues, aesthetic,
+on-screen text) and the creative/behavioral signals that drive real-world
+social and video audience reach (format, caption style, tone, structured
+perceived cast age/role, value proposition, and visual hook device).
 
-People are described by look and age range, never identified; a public figure
-counts only when named on screen.
+People are described by approximate age band, gender presentation, role,
+and look -- never identified by name from their face.
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-NAME = "culture"
+NAME = "culture_v2"
 
 QUESTION: dict[str, Any] = {
     "instruction": (
-        "These {n} frames are one shot of a video (an advert or a creator's "
-        "video) and span {span}. List what in them signals taste and culture, "
-        "the things a brand strategist would notice. Be specific and concrete: "
-        "'a 1950s chrome roadside diner', not 'a restaurant'. Name a brand, "
-        "place, work or person only when it can be read or recognised from the "
-        "frames (a logo, a sign, a caption, a famous landmark); never guess a "
-        "name, and never identify a person from their face. Leave a list empty "
-        "when the shot has nothing for it."),
+        "These {n} keyframes are one shot of a video (an advert or creator video) "
+        "spanning {span}. Extract both its cultural cues and its creative/audience "
+        "signals as a performance media strategist would. Be specific and concrete: "
+        "'a 1950s chrome roadside diner', not 'a restaurant'. Name a brand, place, "
+        "work or person only when legible or clearly shown (logo, sign, caption, "
+        "landmark); never guess a name and never identify a person from their face. "
+        "Leave a list empty when the shot has nothing for it."),
     "fields": {
-        "setting": {"type": "text",
-                    "about": "the kind of place, as specifically as the picture "
-                             "allows, with its era or price point when it shows"},
-        "places": {"type": "list", "about": "named, recognisable places: a city, "
-                   "landmark, venue or chain",
-                   "of": {"name": "the place's name",
-                          "evidence": "how it is known: a sign, a landmark, a caption"}},
-        "brands": {"type": "list", "about": "each brand visible or shown",
-                   "of": {"name": "the brand's name, as written",
-                          "how": "logo, product, packaging, sign, caption or vehicle",
-                          "detail": "what carries it: 'the cap', 'the can on the table'"}},
-        "wardrobe": {"type": "list", "about": "what people wear that says something "
-                     "about taste",
-                     "of": {"item": "the garment or accessory",
-                            "style": "the style or subculture, as a stylist would "
-                                     "name it: streetwear, preppy, workwear, "
-                                     "athleisure, 1970s disco, ...",
-                            "brand": "the brand if a logo is legible, else 'none'"}},
-        "food_drink": {"type": "list", "about": "food and drink shown",
-                       "of": {"item": "the dish or drink",
-                              "cuisine": "the cuisine or category",
-                              "brand": "the brand if legible, else 'none'"}},
-        "activities": {"type": "list", "about": "what people do that signals a "
-                       "lifestyle or scene: skateboarding, golf, gaming, a house "
-                       "party, a road trip, ..."},
-        "references": {"type": "list", "about": "works and public figures shown or "
-                       "referenced: a poster, a screen, a book cover, a caption",
-                       "of": {"title": "the name, as shown",
-                              "kind": "one of: film, tv_show, book, artist, song, "
-                                      "person, video_game, podcast, sports_team, "
-                                      "event, other",
-                              "evidence": "where it appears"}},
-        "music_seen": {"type": "list", "about": "music visible in the picture: a "
-                       "band or instrument played, a song or artist credit on "
-                       "screen, a record sleeve"},
-        "cast": {"type": "text", "about": "who appears, by approximate age range "
-                 "and look (never by identity); 'nobody' when nobody does"},
-        "aesthetic": {"type": "text",
-                      "about": "the visual style and the era or scene it evokes, "
-                               "as a creative director would name it"},
-        "on_screen_text": {"type": "list", "about": "taglines, captions and other "
-                           "words on screen, verbatim"},
+        "setting": {
+            "type": "text",
+            "about": "the kind of place, as specifically as the picture allows, "
+                     "with its era or price point when visible",
+        },
+        "brands": {
+            "type": "list",
+            "about": "each brand visible or shown in the shot",
+            "of": {
+                "name": "the brand's name, as written or shown",
+                "how": "logo, product, packaging, sign, caption, app UI, or vehicle",
+                "detail": "what carries it: 'the cap', 'the phone screen', 'the grille'",
+            },
+        },
+        "cues": {
+            "type": "list",
+            "about": "distinct cultural cues visible: named places, wardrobe styles, "
+                     "food/drink, lifestyle activities, music/instruments, or works/references",
+            "of": {
+                "item": "specific concrete cue ('streetwear hoodie', 'Times Square', 'matcha latte')",
+                "kind": "one of: place, wardrobe, food_drink, activity, reference, music",
+                "detail": "style, subculture, era, or how it appears in the shot",
+            },
+        },
+        "aesthetic": {
+            "type": "text",
+            "about": "the visual style and the era or scene it evokes, as a creative director would name it",
+        },
+        "on_screen_text": {
+            "type": "list",
+            "about": "taglines, subtitles, prices, offers, CTAs and other words on screen, verbatim",
+        },
+        "format": {
+            "type": "text",
+            "about": "the native production format of this shot",
+            "one_of": [
+                "ugc_selfie", "creator_vlog", "studio_tvc", "product_demo",
+                "motion_graphics", "lifestyle_film", "screen_recording", "other",
+            ],
+        },
+        "caption_style": {
+            "type": "text",
+            "about": "the style of on-screen text or subtitles in this shot",
+            "one_of": [
+                "none", "tiktok_kinetic", "clean_subtitles",
+                "promo_banner", "editorial_minimal",
+            ],
+        },
+        "tone": {
+            "type": "text",
+            "about": "the primary emotional or rhetorical tone of this shot",
+            "one_of": [
+                "humorous", "aspirational", "urgent_promo", "warm_family",
+                "relatable_casual", "edgy_avant_garde", "informational",
+            ],
+        },
+        "cast": {
+            "type": "list",
+            "about": "featured people on screen by approximate perceived age band and role (never identify by face)",
+            "of": {
+                "age_band": "one of: child, teen, 20s, 30s, 40s, 50s_plus",
+                "gender": "male, female, or mixed/unclear",
+                "role": "protagonist, creator_host, family, spokesperson, or background",
+                "look": "brief styling/vibe note ('casual parent', 'high-fashion model', 'gen-z creator')",
+            },
+        },
+        "value_prop": {
+            "type": "text",
+            "about": "the practical offer, product benefit, or life-stage trigger pitched in this shot "
+                     "(e.g. 'discount deal', 'time-saving convenience', 'luxury status', or 'none')",
+        },
+        "hook_device": {
+            "type": "text",
+            "about": "what visually grabs or holds attention in this shot "
+                     "(e.g. 'direct-to-camera eye contact', 'bold price/cash super', 'fast product reveal', 'slow atmospheric shot')",
+        },
     },
     "summary": "brief",
 }

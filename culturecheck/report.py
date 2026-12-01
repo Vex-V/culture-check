@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 from . import appeal as appeal_mod
+from . import audio_read
 from . import brief as brief_mod
 from . import cues as cue_mod
 from . import extract
@@ -34,7 +35,9 @@ STEPS = {
     "media": "Reading the file", "audio": "Transcribing the soundtrack",
     "boundaries.evidence": "Finding the cuts", "boundaries": "Splitting into shots",
     "video": "Sampling frames", "cut": "Lining up the words", "describe":
-    "Reading every shot", "embed": "Indexing the shots", "cues": "Listing cultural cues",
+    "Reading every shot", "embed": "Indexing the shots",
+    "audio_profile": "Listening to music and voice",
+    "cues": "Listing cultural cues",
     "profiles": "Estimating who each cue reaches",
     "appeal": "Judging who it appeals to",
     "fit": "Scoring the audience", "swaps": "Finding replacements",
@@ -84,13 +87,21 @@ async def analyse(report_id: str, video: Path, aud: dict[str, Any], *,
     t0 = time.perf_counter()
     where = await asyncio.to_thread(extract.extract, video, report_id, say)
     shots = extract.shots(where)
+    tel = extract.telemetry(where)
     timings["video"] = round(time.perf_counter() - t0, 1)
 
+    say("audio_profile")
+    ta = time.perf_counter()
+    dsp, audio_prof = await audio_read.analyse_audio(video, speech_seconds=tel.get("speech_seconds"))
+    if dsp:
+        tel.update(dsp)
+    timings["audio_profile"] = round(time.perf_counter() - ta, 1)
+
     say("cues")
-    merged = await cue_mod.merge(shots, music, cast)
+    merged = await cue_mod.merge(shots, music, cast, audio_profile=audio_prof)
     cues = merged["cues"]
     t1 = time.perf_counter()
-    timings["cues"] = round(t1 - t0 - timings["video"], 1)
+    timings["cues"] = round(t1 - ta - timings["audio_profile"], 1)
 
     say("profiles")
     await fitting.profiles(cues, merged["read"], merged["cast"])
@@ -98,8 +109,9 @@ async def analyse(report_id: str, video: Path, aud: dict[str, Any], *,
 
     duration = shots[-1]["end"] if shots else 0.0
     report = {"id": report_id, "title": title or video.stem, "video": video.name,
-              "duration": duration, "music": music, "talent": cast, "shots": shots,
-              "cues": cues, "cast": merged["cast"],
+              "duration": duration, "telemetry": tel, "audio_profile": audio_prof,
+              "music": music, "talent": cast,
+              "shots": shots, "cues": cues, "cast": merged["cast"],
               "read": merged["read"], "created": time.strftime("%Y-%m-%dT%H:%M:%SZ",
                                                               time.gmtime()),
               "timings": timings, "first_audience": aud}

@@ -101,7 +101,7 @@ def _context(report: dict[str, Any], view: dict[str, Any]) -> str:
               "summary": (s.get("seen") or {}).get("summary", "")[:200]} for s in report["shots"]]
     return json.dumps({
         "audience": view["label"], "cue_average": view["overall"],
-        "appeal_by_age": {fitting.AGE_LABELS[a]: g["appeal"]
+        "appeal_by_age": {fitting.AGE_LABELS.get(a, a): g["appeal"]
                           for a, g in (report.get("appeal") or {}).get("by_age", {}).items()},
         "appeal_here": view.get("appeal"), "read": report["read"],
         "cast": report["cast"], "shots": shots, "cues": cues,
@@ -111,7 +111,7 @@ def _context(report: dict[str, Any], view: dict[str, Any]) -> str:
 
 
 def _profile_line(p: dict[str, Any]) -> dict[str, Any]:
-    return {"by_age": {fitting.AGE_LABELS[a]: round(v, 2) for a, v in p["age"].items()},
+    return {"by_age": {fitting.AGE_LABELS.get(a, a): round(v, 2) for a, v in p["age"].items()},
             "gender": {g: round(v, 2) for g, v in (p.get("gender") or {}).items()}}
 
 

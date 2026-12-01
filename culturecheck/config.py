@@ -26,6 +26,7 @@ class Settings:
     data: Path
     vlm: str
     llm: str
+    audio_model: str
     max_seconds: float
     max_mb: float
     per_visitor_day: int
@@ -52,6 +53,7 @@ def from_env() -> Settings:
         data=Path(env("CC_DATA", "data")).resolve(),
         vlm=env("CC_VLM", "gpt-6-luna"),
         llm=env("CC_LLM", "gpt-6-luna"),
+        audio_model=env("CC_AUDIO_MODEL", "gpt-audio-mini"),
         max_seconds=float(env("CC_MAX_SECONDS", "90")),
         max_mb=float(env("CC_MAX_MB", "60")),
         per_visitor_day=int(env("CC_PER_VISITOR_DAY", "5")),

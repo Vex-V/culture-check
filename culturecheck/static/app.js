@@ -1,7 +1,12 @@
 "use strict";
 
-const AGES = { "24_and_younger": "Under 25", "25_to_29": "25–29", "30_to_34": "30–34",
-               "35_to_44": "35–44", "45_to_54": "45–54", "55_and_older": "55+" };
+const AGES = { "18_to_24": "18–24", "25_to_34": "25–34", "35_to_44": "35–44",
+               "45_to_54": "45–54", "55_to_64": "55–64", "65_and_older": "65+" };
+const LEGACY_AGES = { "24_and_younger": "18_to_24", "25_to_29": "25_to_34",
+                      "30_to_34": "25_to_34", "55_and_older": "55_to_64" };
+const normAge = (a) => LEGACY_AGES[a] || a;
+const AXIS_LABELS = { product_life_stage: "Offer & life stage", cast_mirror: "Cast match",
+                      format_pacing: "Format & pacing", cultural_cues: "Cultural cues" };
 const GENDERS = { "": "Anyone", female: "Women", male: "Men" };
 const KIND_LABEL = { music: "Music", brand: "Brand", place: "Place", setting: "Setting",
   wardrobe: "Wardrobe", food_drink: "Food & drink", activity: "Activity",
@@ -47,7 +52,7 @@ function seg(el, options, value, onPick) {
 
 /* ------------------------------------------------------------ home */
 
-const upload = { file: null, age: "25_to_29", gender: "", blob: false };
+const upload = { file: null, age: "25_to_34", gender: "", blob: false };
 
 async function home() {
   show("home");
@@ -176,7 +181,7 @@ const R = { report: null, view: null, aud: null, chats: {}, cue: null, frames: n
 function audFromUrl(rep) {
   const q = new URLSearchParams(location.search);
   const first = rep.first_audience || {};
-  return { age: q.get("age") || first.age || "25_to_29",
+  return { age: normAge(q.get("age") || first.age || "25_to_34"),
            gender: q.get("gender") ?? (first.gender || ""),
            location: q.get("loc") ?? (first.location || "") };
 }
@@ -349,6 +354,8 @@ function renderAppeal() {
         <div class="bar"><i class="fill-${verdictOf(v)}" style="${style}"></i></div><span>${lbl}</span></div>`;
     }).join("")}</div>
     <p style="margin:10px 0 4px"><b>${esc(AGES[R.aud.age])}:</b> ${esc(me.reason || "")}</p>
+    ${me.axes && Object.keys(me.axes).length ? `<div class="factors" style="margin-top:6px">${Object.entries(AXIS_LABELS).filter(([k]) => me.axes[k] !== undefined).map(([k, lbl]) =>
+      `<span class="factor">${esc(lbl)} <em style="color:var(--${verdictOf(me.axes[k])})">${fmtFit(me.axes[k])}</em></span>`).join("")}</div>` : ""}
     ${me.toward?.length ? `<div class="kind" style="margin-top:8px">Pulls them in</div><div class="refs">${me.toward.map(chip).join("")}</div>` : ""}
     ${me.away?.length ? `<div class="kind" style="margin-top:8px">Pushes them away</div><div class="refs">${me.away.map(chip).join("")}</div>` : ""}
     ${ap.factors?.length ? `<div class="kind" style="margin-top:10px">Beyond the cues</div><div class="factors">${ap.factors.map((f) =>
@@ -549,7 +556,7 @@ function renderChat() {
   $("#c-log").scrollTop = 1e6;
   const worst = R.view.cues.filter((c) => c.fit !== null).sort((a, b) => a.fit - b.fit)[0];
   const music = R.view.cues.find((c) => c.kind === "music");
-  const other = R.aud.age === "55_and_older" ? "24_and_younger" : "55_and_older";
+  const other = R.aud.age === "55_to_64" || R.aud.age === "65_and_older" ? "18_to_24" : "55_to_64";
   const ideas = [
     worst && `Why does "${worst.label}" miss, and what should replace it?`,
     music ? `What music would this audience rather hear than ${music.label}?` : "What music would this audience want over this video?",
@@ -583,16 +590,17 @@ $("#c-form").onsubmit = (e) => { e.preventDefault(); const t = $("#c-in").value;
 /* ------------------------------------------------------------ real-world results */
 
 const REACH_AGES = ["18-24", "25-34", "35-44", "45-54", "55-64", "65+"];
-const YOUNG = "24_and_younger", OLD = "55_and_older";
 const millions = (n) => n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : `${Math.round(n / 1e3)}K`;
-const youngLean = (ad) => (ad.appeal[YOUNG]?.appeal ?? 0) - (ad.appeal[OLD]?.appeal ?? 0);
+const predMeanAge = (ad) => ad.predicted_reach?.mean_age ?? null;
 
-function appealChart(ad) {
-  return `<div class="abars mini">${Object.entries(AGES).map(([k, lbl]) => {
-    const v = ad.appeal[k]?.appeal, h = Math.min(50, Math.abs(v ?? 0) * 50);
-    const style = (v ?? 0) >= 0 ? `bottom:50%;height:${h}%` : `top:50%;height:${h}%`;
-    return `<div class="col"><b style="color:var(--${verdictOf(v)})">${fmtFit(v)}</b>
-      <div class="bar"><i class="fill-${verdictOf(v)}" style="${style}"></i></div><span>${lbl}</span></div>`;
+function predictedReachChart(ad) {
+  const shares = ad.predicted_reach?.shares;
+  if (!shares) return "";
+  const top = Math.max(...Object.values(shares), 1);
+  return `<div class="abars mini reach">${REACH_AGES.map((a) => {
+    const v = shares[a];
+    if (v === undefined) return `<div class="col off"><b>–</b><div class="bar"></div><span>${a}</span></div>`;
+    return `<div class="col"><b>${v.toFixed(0)}%</b><div class="bar"><i class="fill-fits" style="bottom:0;height:${(100 * v / top).toFixed(0)}%"></i></div><span>${a}</span></div>`;
   }).join("")}</div>`;
 }
 
@@ -610,12 +618,13 @@ function pairLine(ads) {
   const [a, b] = [...ads].sort((x, y) => x.mean_age - y.mean_age);
   const gap = b.mean_age - a.mean_age;
   if (gap < 0.5) return `<p class="pair">These two reached almost the same ages (${a.mean_age.toFixed(1)} and ${b.mean_age.toFixed(1)} on average), so this pair can't show whether the app ranked them correctly.</p>`;
-  const right = youngLean(a) > youngLean(b);
+  const right = (predMeanAge(a) ?? 99) < (predMeanAge(b) ?? 0);
   return `<p class="pair"><span class="badge ${right ? "fits" : "off"}">${right ? "App picked the younger-reaching ad" : "App picked the wrong ad"}</span>
-    Same targeting, and <b>${esc(a.title)}</b> reached a younger audience: ${a.mean_age.toFixed(1)} against ${b.mean_age.toFixed(1)} on average.</p>`;
+    Same targeting, and <b>${esc(a.title)}</b> reached a younger audience: ${a.mean_age.toFixed(1)} against ${b.mean_age.toFixed(1)} on average (predicted ${predMeanAge(a)?.toFixed(1) ?? "—"} vs ${predMeanAge(b)?.toFixed(1) ?? "—"}).</p>`;
 }
 
 function testedAd(ad) {
+  const pm = predMeanAge(ad);
   return `<article class="card tested-ad">
     <div class="thumbs">
       <video controls preload="none" playsinline src="/api/reports/${ad.report}/video"
@@ -628,7 +637,7 @@ function testedAd(ad) {
       </div>
     </div>
     <div class="charts">
-      <div><div class="kind">What the app judged</div>${appealChart(ad)}</div>
+      <div><div class="kind">Predicted Meta reach · average age ${pm !== null ? pm.toFixed(1) : "—"}</div>${predictedReachChart(ad)}</div>
       <div><div class="kind">Who Meta reports it reached · average age ${ad.mean_age.toFixed(1)}</div>${reachChart(ad)}</div>
     </div>
     <p class="muted summary-line">${esc(ad.summary)}</p>

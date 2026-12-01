@@ -61,12 +61,12 @@ check("tested", len(c.get("/api/tested").json()) > 0)
 t0 = time.time()
 bad = run(video, {"age": "nope"}, b"x")
 check("bad age refused", bool(bad["error"]), bad["error"] or "")
-bad = run(Path("x.txt"), {"age": "25_to_29"}, b"x")
+bad = run(Path("x.txt"), {"age": "25_to_34"}, b"x")
 check("bad type refused", bool(bad["error"]), bad["error"] or "")
-bad = run(video, {"age": "25_to_29"}, b"not a video")
+bad = run(video, {"age": "25_to_34"}, b"not a video")
 check("not a video refused", bool(bad["error"]), bad["error"] or "")
 if too_long:
-    bad = run(too_long, {"age": "25_to_29"})
+    bad = run(too_long, {"age": "25_to_34"})
     check("too long refused", bool(bad["error"]), bad["error"] or "")
 
 t0 = time.time()
@@ -81,7 +81,7 @@ check("one frame per shot", len(got["frames"]) >= len(held["shots"]) // 2, f"{le
 check("upload not kept", c.get(f"/api/reports/{held['id']}").status_code == 404)
 print("    size of the report the page sends back:", len(json.dumps(held)) // 1024, "KB")
 
-other = c.post("/api/view", json={"report": held, "age": "55_and_older"})
+other = c.post("/api/view", json={"report": held, "age": "55_to_64"})
 check("another audience", other.status_code == 200 and other.json()["overall"]["fit"] is not None,
       str(other.status_code))
 r = c.post("/api/chat", json={"report": held, "view": view, "age": "35_to_44", "gender": "female",
@@ -115,9 +115,9 @@ while at < size:
     at += len(part.content)
 check("video whole by ranges", seen == size, f"{seen}")
 check("a URL not ours refused", c.post("/api/run", data={
-    "age": "25_to_29", "name": "x.mp4", "url": "https://example.com/x.mp4"}).status_code == 400)
+    "age": "25_to_34", "name": "x.mp4", "url": "https://example.com/x.mp4"}).status_code == 400)
 check("bad report refused", c.post("/api/view", json={"report": {"id": "../x", "cues": []},
-                                                     "age": "25_to_29"}).status_code == 400)
+                                                     "age": "25_to_34"}).status_code == 400)
 check("unknown report 404", c.get("/api/reports/doesnotexist").status_code == 404)
 check("report page route", c.get(f"/r/{sample}").status_code == 200)
 print("ALL OK" if ok else "SOME FAILED", flush=True)

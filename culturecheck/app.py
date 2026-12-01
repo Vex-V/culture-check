@@ -369,7 +369,9 @@ async def samples() -> list[dict[str, Any]]:
     for sid in json.loads(path.read_text()) if path.exists() else []:
         found = report.load(sid)
         if found:
-            first = found["first_audience"]
+            first = fit.audience(found["first_audience"]["age"],
+                                 found["first_audience"].get("gender"),
+                                 found["first_audience"].get("location"))
             kept = report.load_view(sid, first) or {}
             shot = found["shots"][len(found["shots"]) // 3] if found["shots"] else None
             out.append({"id": sid, "title": found["title"], "duration": found["duration"],
@@ -395,6 +397,7 @@ async def tested() -> list[dict[str, Any]]:
             shots = found.get("shots") or []
             shot = shots[len(shots) // 3] if shots else None
             ad["appeal"] = (found.get("appeal") or {}).get("by_age", {})
+            ad["predicted_reach"] = fit.predict_reach(ad["appeal"], ad.get("target")) if ad["appeal"] else None
             ad["summary"] = (found.get("appeal") or {}).get("summary", "")
             ad["seconds"] = found.get("duration")
             ad["cues"] = len(found.get("cues") or [])

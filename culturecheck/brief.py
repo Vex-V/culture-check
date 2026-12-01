@@ -72,7 +72,7 @@ async def brief(report: dict[str, Any], view: dict[str, Any]) -> dict[str, Any]:
         for cid, got in view["swaps"].items() if got) or "(none)"
     answer = await complete(PROMPT.format(
         audience=fitting.describe(view["audience"]), read=report["read"], cast=report["cast"],
-        age=fitting.AGE_LABELS[view["audience"]["age"]],
+        age=fitting.AGE_LABELS[fitting.normalize_age(view["audience"]["age"])],
         overall=view["overall"]["fit"], verdict=view["overall"]["verdict"],
         appeal=view["appeal"]["appeal"], appeal_verdict=view["appeal"]["verdict"],
         appeal_reason=view["appeal"]["reason"],

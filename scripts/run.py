@@ -1,6 +1,6 @@
 """A video to a whole report, from the command line.
 
-    python scripts/run.py VIDEO --age 25_to_29 [--gender female] [--location Austin]
+    python scripts/run.py VIDEO --age 25_to_34 [--gender female] [--location Austin]
                           [--music "artist or track"] [--cast "names"] [--id ID]
                           [--title T]
 
